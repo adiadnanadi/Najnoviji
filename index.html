@@ -267,17 +267,10 @@ textarea{resize:vertical;min-height:110px;line-height:1.6}
 
       <div class="api-section">
         <div class="section-label">Konfiguracija</div>
-        <div class="info-banner" id="serverBanner" style="display:none">
-          ⓘ Cloudflare Worker proxy aktivan.
+        <div class="info-banner" id="serverBanner">
+          ⓘ Cloudflare Worker proxy aktivan. API ključ je sigurno pohranjen u Cloudflare Secret-u.
         </div>
-        <!-- Status .env kljuca -->
         <div id="envStatus" style="display:none;padding:10px 14px;border-radius:4px;font-family:'DM Mono',monospace;font-size:11px;margin-bottom:16px;"></div>
-        <!-- Fallback polje ako server nema .env -->
-        <div class="field" id="apiKeyField" style="display:none">
-          <label>API KEY (Mistral) — fallback</label>
-          <input type="password" id="apiKey" placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx">
-          <div class="api-hint">Ili upiši ključ direktno ovdje. Besplatan: <a href="https://console.mistral.ai" target="_blank">console.mistral.ai</a></div>
-        </div>
       </div>
 
       <div class="section-label">Škola i nastavnik</div>
@@ -1309,7 +1302,6 @@ Wired-AND koncept & Crtež spajanja kolektora \\\\
 let generatedLatex = '';
 
 async function generatePriprema() {
-  const _akField = document.getElementById('apiKey'); const apiKey = _akField ? _akField.value.trim() : '';
   const predmet = document.getElementById('predmet').value.trim();
   const tema = document.getElementById('tema').value.trim();
   const nastavnik = document.getElementById('nastavnik').value.trim();
@@ -1319,7 +1311,6 @@ async function generatePriprema() {
   const tipCasa = document.getElementById('tipCasa').value;
   const napomene = document.getElementById('napomene').value.trim();
 
-  // apiKey nije obavezan ako je postavljen u .env
   if (!predmet) return showStatus('error', 'Unesite naziv predmeta!');
   if (!tema) return showStatus('error', 'Unesite nastavnu jedinicu (temu)!');
   if (!razred) return showStatus('error', 'Unesite razred!');
@@ -1379,8 +1370,7 @@ Zadrži IDENTIČNU LaTeX strukturu sa svim adjustbox omotačima. Vrati kompletan
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...(apiKey ? {__api_key: apiKey} : {}),
-        model: 'mistral-large-latest',
+        model: 'mistral-small-latest',
         max_tokens: 16000,
         temperature: 0.15,
         messages: [
@@ -1391,17 +1381,24 @@ Zadrži IDENTIČNU LaTeX strukturu sa svim adjustbox omotačima. Vrati kompletan
     });
 
     if (!response.ok) {
-  const err = await response.json();
+      const rawText = await response.text();
 
-  console.error("MISTRAL API GREŠKA:", err);
+      console.error("MISTRAL STATUS:", response.status);
+      console.error("MISTRAL RAW RESPONSE:", rawText);
 
-  throw new Error(
-    err.message ||
-    err.error?.message ||
-    err.detail ||
-    `HTTP ${response.status}`
-  );
-}
+      let err = null;
+      try {
+        err = JSON.parse(rawText);
+      } catch (_) {}
+
+      throw new Error(
+        err?.message ||
+        err?.error?.message ||
+        err?.detail ||
+        rawText ||
+        `HTTP ${response.status}`
+      );
+    }
 
     setLoadingPct(55, 'AI završio — priprema LaTeX dokumenta...');
     const data = await response.json();
@@ -1541,48 +1538,41 @@ function _overleafPost(latex) {
   document.body.appendChild(form); form.submit(); document.body.removeChild(form);
 }
 
-// ===== SESSION STORAGE =====
-// ===== ENV KEY STATUS =====
+// ===== CLOUDFLARE SECRET STATUS =====
 async function checkEnvKey() {
+  const box = document.getElementById('envStatus');
+
   try {
     const r = await fetch(API_BASE + '/api/key-status');
-    if (!r.ok) throw new Error('no server');
+
+    if (!r.ok) {
+      throw new Error(`HTTP ${r.status}`);
+    }
+
     const d = await r.json();
-    const box = document.getElementById('envStatus');
-    const field = document.getElementById('apiKeyField');
+    box.style.display = 'block';
+
     if (d.configured) {
-      box.style.display = 'block';
       box.style.background = 'rgba(26,107,58,.1)';
       box.style.border = '1px solid rgba(26,107,58,.2)';
       box.style.color = 'var(--green)';
-    
-      field.style.display = 'none';
+      box.textContent = '✓ Mistral API ključ je konfigurisan u Cloudflare Worker Secret-u.';
     } else {
-      box.style.display = 'block';
       box.style.background = 'rgba(176,48,48,.08)';
       box.style.border = '1px solid rgba(176,48,48,.2)';
       box.style.color = 'var(--red)';
-      box.innerHTML = '✗ .env fajl nema API ključa — upiši ga ispod ili u .env';
-      field.style.display = 'block';
-      const saved = localStorage.getItem('mistral_api_key');
-      if (saved) document.getElementById('apiKey').value = saved;
+      box.textContent = '✗ MISTRAL_API_KEY nije postavljen u Cloudflare Worker Secrets.';
     }
-  } catch(e) {
-    // Server nije aktivan - pokaži fallback polje
-    const field = document.getElementById('apiKeyField');
-    field.style.display = 'block';
-    const saved = localStorage.getItem('mistral_api_key');
-    if (saved) document.getElementById('apiKey').value = saved;
+  } catch (e) {
+    box.style.display = 'block';
+    box.style.background = 'rgba(176,48,48,.08)';
+    box.style.border = '1px solid rgba(176,48,48,.2)';
+    box.style.color = 'var(--red)';
+    box.textContent = '✗ Nije moguće provjeriti Cloudflare Worker: ' + e.message;
   }
 }
 
 document.addEventListener('DOMContentLoaded', checkEnvKey);
-
-// Fallback localStorage
-const _akEl = document.getElementById('apiKey');
-if (_akEl) _akEl.addEventListener('input', function(){
-  localStorage.setItem('mistral_api_key', this.value);
-});
 </script>
 </body>
 </html>
