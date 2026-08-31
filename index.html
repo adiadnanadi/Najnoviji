@@ -1391,9 +1391,17 @@ Zadrži IDENTIČNU LaTeX strukturu sa svim adjustbox omotačima. Vrati kompletan
     });
 
     if (!response.ok) {
-      const err = await response.json();
-      throw new Error(err.error?.message || `HTTP ${response.status}`);
-    }
+  const err = await response.json();
+
+  console.error("MISTRAL API GREŠKA:", err);
+
+  throw new Error(
+    err.message ||
+    err.error?.message ||
+    err.detail ||
+    `HTTP ${response.status}`
+  );
+}
 
     setLoadingPct(55, 'AI završio — priprema LaTeX dokumenta...');
     const data = await response.json();
